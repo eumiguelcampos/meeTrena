@@ -1,5 +1,13 @@
 <resources>
     <!-- Base application theme. -->
-    <style name="Theme.StreetMeasure" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Theme.MeeTrena" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/mee_orange</item>
+        <item name="colorOnPrimary">@color/mee_white</item>
+        <item name="colorSecondary">@color/mee_orange</item>
+        <item name="android:colorBackground">@color/mee_graphite</item>
+        <item name="colorSurface">@color/mee_graphite_surface</item>
+        <item name="android:windowBackground">@color/mee_graphite</item>
+        <item name="android:statusBarColor">@color/mee_graphite</item>
+        <item name="android:navigationBarColor">@color/mee_graphite</item>
     </style>
 </resources>

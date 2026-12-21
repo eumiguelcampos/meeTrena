@@ -1,19 +1,70 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="about_title_privacy_statement">"Privacy"</string>
-    <string name="no_camera_permission_warning_title">"Camera permission"</string>
-    <string name="no_camera_permission_warning">"The permission is required to measure distances with the camera."</string>
-    <string name="ar_core_error_sdk_too_old">"This app is too old, try updating."</string>
-    <string name="ar_core_tracking_error_bad_state">"Something went wrong. Try restarting the measuring."</string>
-    <string name="ar_core_tracking_error_insufficient_light">"Too dark here"</string>
-    <string name="ar_core_tracking_error_excessive_motion">"Too much movement"</string>
-    <string name="ar_core_tracking_error_insufficient_features">"Insufficient visual features here"</string>
-    <string name="ar_core_tracking_error_camera_unavailable">"Camera is used by another app"</string>
-    <string name="ar_core_tracking_error_too_steep_angle">"Too steep of an angle, step away a bit"</string>
-    <string name="ar_core_tracking_error_no_plane_hit">"Keep closer to the arrow but watch out for traffic!"</string>
-    <string name="no_camera_permission_toast">"No camera permission"</string>
-    <string name="ar_core_tracking_hint_tap_to_measure">"Tap screen to start measuring"</string>
-    <string name="measure_info_title">"Achieving optimal precision"</string>
-    <string name="measure_info_html_description">"&lt;p&gt;ARCore sometimes (initially) presumes the ground to be a bit lower or higher than it actually is. This introduces a measurement error that gets larger the more you tilt your phone towards the horizon.&lt;/p&gt; &lt;p&gt;Set each the start- and endpoint while pointing the phone straight down (so that you see the white arrow from above) to completely avoid this issue for horizontal measurements.&lt;/p&gt; &lt;p&gt;For vertical measurements, you need to instead check that the startpoint does not seem to move in relation to the ground by looking at it from different directions.&lt;/p&gt;"</string>
-    <string name="privacy_html_arcore">"This application runs on &lt;a href=\"https://play.google.com/store/apps/details?id=com.google.ar.core\"&gt;Google Play Services for AR&lt;/a&gt; (ARCore), which is provided by Google and governed by the &lt;a href=\"https://policies.google.com/privacy\"&gt;Google Privacy Policy&lt;/a&gt;."</string>
+    <!-- meeTrena: textos em português do Brasil. Chaves herdadas do StreetMeasure mantidas (Apache 2.0). -->
+    <string name="about_title_privacy_statement">"Privacidade"</string>
+    <string name="no_camera_permission_warning_title">"Permissão da câmera"</string>
+    <string name="no_camera_permission_warning">"A permissão da câmera é necessária para medir com a câmera."</string>
+    <string name="ar_core_error_sdk_too_old">"Versão antiga do Google Play Services for AR. Atualize."</string>
+    <string name="ar_core_tracking_error_bad_state">"Algo deu errado. Reinicie a medição."</string>
+    <string name="ar_core_tracking_error_insufficient_light">"Pouca luz aqui"</string>
+    <string name="ar_core_tracking_error_excessive_motion">"Movimento excessivo"</string>
+    <string name="ar_core_tracking_error_insufficient_features">"Pouca textura visual aqui"</string>
+    <string name="ar_core_tracking_error_camera_unavailable">"A câmera está em uso por outro app"</string>
+    <string name="ar_core_tracking_error_too_steep_angle">"Inclinação alta. Afaste-se um pouco."</string>
+    <string name="ar_core_tracking_error_no_plane_hit">"Aponte para o piso"</string>
+    <string name="no_camera_permission_toast">"Sem permissão da câmera"</string>
+    <string name="ar_core_tracking_hint_tap_to_measure">"Pronto"</string>
+    <string name="measure_info_title">"Precisão"</string>
+    <string name="measure_info_html_description">"&lt;p&gt;O ARCore às vezes estima o piso um pouco mais alto ou mais baixo do que ele está. Isso gera erro que cresce quanto mais o aparelho é inclinado para o horizonte.&lt;/p&gt;&lt;p&gt;Marque cada ponto com o aparelho apontado para o piso, de cima. Em medidas verticais, confira se o ponto inicial não parece se mover em relação ao chão ao olhar de outros ângulos.&lt;/p&gt;&lt;p&gt;O meeTrena mostra a medida com precisão de 1 cm, mas o erro real pode ser maior. Use a trena para conferir.&lt;/p&gt;"</string>
+    <string name="privacy_html_arcore">"Este app usa o &lt;a href=\"https://play.google.com/store/apps/details?id=com.google.ar.core\"&gt;Google Play Services for AR&lt;/a&gt; (ARCore), fornecido pelo Google e sujeito à &lt;a href=\"https://policies.google.com/privacy\"&gt;Política de Privacidade do Google&lt;/a&gt;. Fora isso, o meeTrena não envia dados para ninguém: sem internet, sem anúncios, sem análises e sem conta."</string>
+
+    <!-- status do rastreamento -->
+    <string name="status_searching_surface">"Procurando superfície"</string>
+    <string name="status_ready">"Pronto"</string>
+    <string name="status_tracking_lost">"Rastreamento perdido"</string>
+    <string name="status_steep_angle">"Aponte para o piso"</string>
+
+    <!-- medição -->
+    <string name="btn_undo">"Desfazer"</string>
+    <string name="btn_clear">"Limpar"</string>
+    <string name="btn_zoom">"Zoom 2x"</string>
+    <string name="btn_history">"Histórico"</string>
+    <string name="btn_flash">"Lanterna"</string>
+    <string name="btn_photo">"Foto"</string>
+    <string name="btn_use_result">"Usar"</string>
+    <string name="tab_measure">"Medir"</string>
+    <string name="tab_level">"Nível"</string>
+    <string name="real_label">"Medida real (cm)"</string>
+    <string name="real_hint">"ex.: 402"</string>
+    <string name="real_error_empty">"Digite a medida da trena"</string>
+    <string name="photo_saved">"Foto salva na galeria (Pictures/meeTrena)"</string>
+    <string name="photo_error">"Não foi possível salvar a foto"</string>
+
+    <!-- histórico -->
+    <string name="history_title">"Histórico"</string>
+    <string name="history_empty">"Nenhuma medição salva"</string>
+    <string name="history_share">"Compartilhar"</string>
+    <string name="history_delete">"Apagar"</string>
+    <string name="history_delete_all">"Apagar tudo"</string>
+    <string name="history_delete_one_confirm">"Apagar esta medição? Isso não pode ser desfeito."</string>
+    <string name="history_delete_all_confirm">"Apagar todas as medições? Isso não pode ser desfeito."</string>
+    <string name="history_share_title">"Medição meeTrena"</string>
+    <string name="cancel">"Cancelar"</string>
+    <string name="back">"Voltar"</string>
+
+    <!-- nível -->
+    <string name="level_title">"Nível"</string>
+    <string name="level_lateral">"Lateral"</string>
+    <string name="level_frontal">"Frontal"</string>
+    <string name="level_zero">"Zerar"</string>
+
+    <!-- configurações -->
+    <string name="settings_title">"Configurações"</string>
+    <string name="settings_feet_inch">"Pés e polegadas"</string>
+    <string name="settings_feet_inch_hint">"Desligado: metros (m e cm)"</string>
+    <string name="settings_precision">"Precisão e ARCore"</string>
+    <string name="settings_base">"Base: StreetMeasure (Apache 2.0), de streetcomplete/StreetMeasure. Licença e NOTICE no repositório."</string>
+    <string name="level_no_sensor">"Sensor de movimento indisponível neste aparelho"</string>
+    <string name="history_real_none">"sem medida da trena"</string>
+    <string name="history_title_grouped">"Medições por data"</string>
 </resources>

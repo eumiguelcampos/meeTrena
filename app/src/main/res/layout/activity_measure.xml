@@ -1,189 +1,228 @@
 <?xml version="1.0" encoding="utf-8"?>
-<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.constraintlayout.widget.ConstraintLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    xmlns:tools="http://schemas.android.com/tools"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    tools:background="#666">
+    android:background="@color/mee_graphite"
+    android:fitsSystemWindows="true">
 
     <FrameLayout
         android:id="@+id/arSceneViewContainer"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"/>
+        android:layout_height="match_parent"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
 
-    <de.westnordost.streetmeasure.HandMotionView
+    <com.mee.meetrena.HandMotionView
         android:id="@+id/handMotionView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:visibility="gone"
         android:clickable="false"
-        android:focusable="false"/>
+        android:focusable="false"
+        android:visibility="gone" />
 
+    <!-- topo: desfazer, status, limpar -->
+    <TextView
+        android:id="@+id/undoButton"
+        style="@style/MeeControl"
+        android:layout_marginStart="12dp"
+        android:layout_marginTop="12dp"
+        android:text="@string/btn_undo"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
 
-    <androidx.constraintlayout.widget.ConstraintLayout
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:fitsSystemWindows="true">
+    <TextView
+        android:id="@+id/clearButton"
+        style="@style/MeeControl"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="12dp"
+        android:text="@string/btn_clear"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
 
-        <FrameLayout
-            android:id="@+id/unitButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/round_white_button"
-            android:elevation="4dp"
-            android:visibility="gone"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
-            tools:visibility="visible">
+    <TextView
+        android:id="@+id/statusText"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_pill"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
+        android:textColor="@color/mee_white"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        app:layout_constraintEnd_toStartOf="@id/clearButton"
+        app:layout_constraintStart_toEndOf="@id/undoButton"
+        app:layout_constraintTop_toTopOf="parent"
+        tools:text="@string/status_searching_surface" />
 
-            <ImageView
-                android:id="@+id/unitButtonImage"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:src="@drawable/ic_foot_24" />
+    <TextView
+        android:id="@+id/flashButton"
+        style="@style/MeeControl"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="12dp"
+        android:text="@string/btn_flash"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/clearButton" />
 
-        </FrameLayout>
+    <!-- rótulo da medida, em cima da mira, legível sobre qualquer fundo -->
+    <TextView
+        android:id="@+id/measurementLabel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="32dp"
+        android:background="@drawable/bg_pill"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
+        android:textColor="@color/mee_white"
+        android:textSize="34sp"
+        android:textStyle="bold"
+        android:visibility="invisible"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/statusText"
+        tools:text="4,03 m" />
 
-        <FrameLayout
-            android:id="@+id/directionButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/round_white_button"
-            android:elevation="4dp"
-            android:visibility="gone"
-            app:layout_constraintStart_toEndOf="@+id/unitButton"
-            app:layout_constraintTop_toTopOf="parent"
-            tools:visibility="visible">
-
-            <ImageView
-                android:id="@+id/directionButtonImage"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:src="@drawable/ic_horizontal_24" />
-
-        </FrameLayout>
-
-        <FrameLayout
-            android:id="@+id/flashButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/round_white_button"
-            android:elevation="4dp"
-            android:visibility="gone"
-            app:layout_constraintStart_toEndOf="@+id/directionButton"
-            app:layout_constraintTop_toTopOf="parent"
-            tools:visibility="visible">
-
-            <ImageView
-                android:id="@+id/flashButtonImage"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:src="@drawable/ic_flashlight_off_24" />
-
-        </FrameLayout>
-
-        <FrameLayout
-            android:id="@+id/infoButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/round_white_button"
-            android:elevation="4dp"
-            android:src="@drawable/ic_info_24"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintTop_toTopOf="parent">
-
-            <ImageView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:src="@drawable/ic_info_24" />
-
-        </FrameLayout>
-
-        <FrameLayout
-            android:id="@+id/measurementSpeechBubble"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/speech_bubble_bottom_center"
-            android:visibility="invisible"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintLeft_toLeftOf="parent"
-            app:layout_constraintRight_toRightOf="parent"
-            app:layout_constraintTop_toTopOf="parent"
-            app:layout_constraintVertical_bias="0.15"
-            tools:visibility="visible">
-
-            <TextView
-                android:id="@+id/measurementTextView"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:gravity="center"
-                android:minWidth="180dp"
-                android:paddingTop="8dp"
-                android:paddingBottom="8dp"
-                android:textColor="#000"
-                android:textSize="40dp"
-                tools:ignore="SpUsage"
-                tools:text="99.99 m" />
-
-        </FrameLayout>
+    <!-- cartão da medição concluída: medida real da trena, erro, foto e usar -->
+    <LinearLayout
+        android:id="@+id/acceptResultContainer"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="16dp"
+        android:background="@drawable/bg_card"
+        android:orientation="vertical"
+        android:padding="16dp"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/addButton"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        tools:visibility="visible">
 
         <TextView
-            android:id="@+id/tracking_message_text_view"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_margin="64dp"
-            android:layout_marginLeft="64dp"
-            android:layout_marginRight="64dp"
-            android:background="@drawable/ar_tracking_error_background"
-            android:gravity="center"
-            android:textAppearance="@style/TextAppearance.MaterialComponents.Body1"
-            android:textColor="#fff"
-            android:visibility="gone"
-            app:layout_constraintBottom_toTopOf="@id/acceptResultContainer"
-            app:layout_constraintLeft_toLeftOf="parent"
-            app:layout_constraintRight_toRightOf="parent"
-            tools:text="@string/ar_core_tracking_error_no_plane_hit"
-            tools:visibility="visible" />
+            android:text="@string/real_label"
+            android:textColor="@color/mee_text_secondary"
+            android:textSize="14sp" />
 
-        <RelativeLayout
-            android:id="@+id/acceptResultContainer"
+        <EditText
+            android:id="@+id/realInput"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:background="#6000"
-            android:visibility="gone"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintHeight_max="128dp"
-            app:layout_constraintHeight_min="56dp"
-            app:layout_constraintHeight_percent="0.1"
-            tools:visibility="visible">
+            android:layout_height="@dimen/touch_min"
+            android:background="@null"
+            android:hint="@string/real_hint"
+            android:inputType="numberDecimal"
+            android:textColor="@color/mee_white"
+            android:textColorHint="@color/mee_text_secondary"
+            android:textSize="22sp"
+            android:importantForAutofill="no"
+            android:autofillHints="" />
 
-            <ImageView
-                android:id="@+id/startOverButton"
-                android:layout_width="160dp"
-                android:layout_height="match_parent"
-                android:layout_alignParentLeft="true"
-                android:layout_centerVertical="true"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:scaleType="centerInside"
-                android:src="@drawable/ic_start_over_48"
-                app:tint="#fff"
-                tools:ignore="RtlHardcoded" />
+        <TextView
+            android:id="@+id/realErrorText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/real_error_empty"
+            android:textColor="@color/mee_white"
+            android:textSize="16sp" />
 
-            <ImageView
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/photoButton"
+                style="@style/MeeControl"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:text="@string/btn_photo" />
+
+            <TextView
                 android:id="@+id/acceptButton"
-                android:layout_width="160dp"
-                android:layout_height="match_parent"
-                android:layout_alignParentRight="true"
-                android:layout_centerVertical="true"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:scaleType="centerInside"
-                android:src="@drawable/ic_check_48"
-                app:tint="#fff"
-                tools:ignore="RtlHardcoded" />
+                style="@style/MeeControl"
+                android:layout_width="0dp"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:text="@string/btn_use_result" />
+        </LinearLayout>
+    </LinearLayout>
 
-        </RelativeLayout>
+    <!-- botão + grande: marca o ponto -->
+    <TextView
+        android:id="@+id/zoomButton"
+        style="@style/MeeControl"
+        android:layout_marginStart="16dp"
+        android:text="@string/btn_zoom"
+        app:layout_constraintBottom_toBottomOf="@id/addButton"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="@id/addButton" />
 
-    </androidx.constraintlayout.widget.ConstraintLayout>
+    <TextView
+        android:id="@+id/addButton"
+        android:layout_width="@dimen/add_button_size"
+        android:layout_height="@dimen/add_button_size"
+        android:layout_marginBottom="16dp"
+        android:background="@drawable/bg_circle_accent"
+        android:gravity="center"
+        android:text="+"
+        android:textColor="@color/mee_white"
+        android:textSize="44sp"
+        app:layout_constraintBottom_toTopOf="@id/tabBar"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
 
-</RelativeLayout>
+    <TextView
+        android:id="@+id/historyButton"
+        style="@style/MeeControl"
+        android:layout_marginEnd="16dp"
+        android:text="@string/btn_history"
+        app:layout_constraintBottom_toBottomOf="@id/addButton"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="@id/addButton" />
+
+    <!-- abas: Medir e Nível -->
+    <LinearLayout
+        android:id="@+id/tabBar"
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:background="@color/mee_graphite"
+        android:orientation="horizontal"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
+
+        <TextView
+            android:id="@+id/tabMeasure"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="@string/tab_measure"
+            android:textColor="@color/mee_orange"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tabLevel"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="@string/tab_level"
+            android:textColor="@color/mee_text_secondary"
+            android:textSize="16sp" />
+    </LinearLayout>
+
+</androidx.constraintlayout.widget.ConstraintLayout>

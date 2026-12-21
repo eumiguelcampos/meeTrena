@@ -3,4 +3,8 @@
     <dimen name="round_button_radius">96dp</dimen>
     <dimen name="round_button_padding">12dp</dimen>
     <dimen name="round_button_inset">6dp</dimen>
+    <dimen name="touch_min">56dp</dimen>
+    <dimen name="add_button_size">88dp</dimen>
+    <dimen name="pill_corner">24dp</dimen>
+    <dimen name="card_corner">20dp</dimen>
 </resources>

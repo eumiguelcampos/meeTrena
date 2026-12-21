@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- mee: preto/grafite fosco, branco, laranja só no ponto ativo, medida selecionada e ação principal -->
+    <color name="mee_graphite">#1B1C1F</color>
+    <color name="mee_graphite_surface">#2A2C30</color>
+    <color name="mee_graphite_scrim">#B31B1C1F</color>
+    <color name="mee_white">#FFFFFF</color>
+    <color name="mee_text_secondary">#B8BCC4</color>
+    <color name="mee_orange">#F26B1D</color>
+</resources>

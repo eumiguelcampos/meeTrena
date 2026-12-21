@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "de.westnordost.streetmeasure"
+    namespace = "com.mee.meetrena"
     compileSdk = 36
 
     signingConfigs {
@@ -12,16 +12,17 @@ android {
             keyAlias = properties["streetmeasureKeyAlias"] as String?
             storePassword = properties["streetmeasureStorePassword"] as String?
             keyPassword = properties["streetmeasureKeyPassword"] as String?
-            storeFile = file(properties["streetmeasureStoreFile"] as String)
+            storeFile = (properties["streetmeasureStoreFile"] as String?)?.let { file(it) }
         }
     }
 
     defaultConfig {
-        applicationId = "de.westnordost.streetmeasure"
-        minSdk = 24
+        applicationId = "com.mee.meetrena"
+        // Android 10+, conforme pedido. MediaStore com RELATIVE_PATH para salvar foto na galeria.
+        minSdk = 29
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.6"
+        versionCode = 1
+        versionName = "0.1.0"
     }
 
     buildTypes {
@@ -70,6 +71,11 @@ dependencies {
     // measuring distance with AR
     implementation("com.google.ar:core:1.51.0")
     implementation("com.google.ar.sceneform:core:1.17.1")
+
+    // history list (grouped by date)
+    implementation("androidx.recyclerview:recyclerview:1.4.0")
+
+    testImplementation("junit:junit:4.13.2")
 }
 
 tasks.register<UpdateAppTranslationsTask>("updateTranslations") {

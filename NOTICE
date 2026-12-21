@@ -1,0 +1,17 @@
+meeTrena
+Adaptação do StreetMeasure para o app meeTrena.
+
+Este produto é uma adaptação de StreetMeasure (https://github.com/streetcomplete/StreetMeasure),
+licenciado sob a Apache License, Version 2.0 (ver LICENSE.txt).
+
+O StreetMeasure foi criado a partir de um componente do StreetComplete
+(https://github.com/streetcomplete/StreetComplete/) e publicado como app próprio.
+
+Alterações principais em relação ao StreetMeasure:
+- renomeado para meeTrena, pacote com.mee.meetrena, ícone próprio;
+- nova tela de medição (mira, +, desfazer, limpar, zoom 2x, snap), tela de nível,
+  histórico local, foto na galeria e configurações;
+- interface em português do Brasil e unidades métricas por padrão;
+- sem internet, sem anúncios, sem analytics e sem conta.
+
+Os componentes do Google ARCore e Sceneform têm licenças próprias, ver README.md.
