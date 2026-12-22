@@ -6,6 +6,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.os.Bundle
 import android.os.PersistableBundle
+import android.os.SystemClock
 import android.util.Log
 import android.view.HapticFeedbackConstants.VIRTUAL_KEY
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -18,6 +19,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.getSystemService
 import androidx.core.view.isGone
 import androidx.core.view.isInvisible
+import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.google.ar.core.Anchor
@@ -289,13 +291,16 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
         binding.reticleView.setAim(aimProgress, stable)
         updatePreview(view)
         updateLabels(view)
+        updateDiagnostics(view, frame)
     }
 
     /** Hit test no centro da tela, estabilizado por mediana dos últimos hits. */
     private fun aimAt(view: ArSceneView, frame: Frame) {
         val cx = binding.arSceneViewContainer.width / 2f
         val cy = binding.arSceneViewContainer.height / 2f
-        val hit = pickHit(frame.hitTest(cx, cy))
+        val hits = frame.hitTest(cx, cy)
+        val hit = pickHit(hits)
+        recordCenterHits(hits, hit)
 
         val camPose = frame.camera.pose
         val camPos = Vector3(camPose.tx(), camPose.ty(), camPose.tz())
@@ -336,6 +341,52 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
         updateStatus(frame, hit.distance)
     }
 
+    /* --------------------------------- Diagnóstico da sessão ---------------------------------- */
+
+    private var lastDiagLogMs = 0L
+    private var statusShown: Int? = null
+    private var statusCandidate: Int? = null
+    private var statusCandidateSinceMs = 0L
+    private var featuresSinceMs: Long? = null
+
+    private fun recordCenterHits(hits: List<HitResult>, chosen: HitResult?) {
+        ArDiagnostics.centerHitCount = hits.size
+        ArDiagnostics.centerHits = if (hits.isEmpty()) "nenhum" else hits.joinToString(",") { h ->
+            when (val t = h.trackable) {
+                is DepthPoint -> "Depth"
+                is Plane -> "Plane(${if (t.isPoseInPolygon(h.hitPose)) "in" else "out"})"
+                is Point -> "Feat"
+                else -> t.javaClass.simpleName
+            }
+        } + (chosen?.let { " → ${if (it.trackable is DepthPoint) "Depth" else if (it.trackable is Plane) "Plane" else "Feat"}" } ?: " → nada")
+    }
+
+    private fun updateDiagnostics(view: ArSceneView, frame: Frame) {
+        val session = view.session
+        val planes = session?.getAllTrackables(Plane::class.java)
+            ?.filter { it.trackingState == TRACKING && it.subsumedBy == null }
+            .orEmpty()
+        ArDiagnostics.planesHorizontal = planes.count { it.type != Plane.Type.VERTICAL }
+        ArDiagnostics.planesVertical = planes.count { it.type == Plane.Type.VERTICAL }
+        ArDiagnostics.trackingState = frame.camera.trackingState.name
+        ArDiagnostics.trackingReason = frame.camera.trackingFailureReason.name
+        ArDiagnostics.viewSize = "${binding.arSceneViewContainer.width}x${binding.arSceneViewContainer.height}"
+        ArDiagnostics.aimStable = stable
+        ArDiagnostics.recentHitCount = recentHits.size
+        ArDiagnostics.spreadCm = (recentHits.maxOfOrNull { dist(it, currentMedian() ?: it) } ?: 0f) * 100f
+        ArDiagnostics.statusText = getString(statusShown ?: R.string.status_aim_line)
+        ArDiagnostics.depthOn = session?.config?.depthMode == Config.DepthMode.AUTOMATIC
+
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastDiagLogMs >= LOG_INTERVAL_MS) {
+            lastDiagLogMs = now
+            Log.i(ArDiagnostics.TAG, ArDiagnostics.snapshot())
+        }
+        val overlay = AppPrefs.arDiagOverlay(this)
+        binding.diagText.isVisible = overlay
+        if (overlay) binding.diagText.text = ArDiagnostics.snapshot().replace(" | ", "\n")
+    }
+
     private fun resetAim() {
         recentHits.clear()
         stable = false
@@ -361,10 +412,15 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
         return if (n % 2 == 1) s[n / 2] else (s[n / 2 - 1] + s[n / 2]) / 2f
     }
 
-    /** Prioridade: DepthPoint > plano (dentro do polígono) > feature point. */
+    /**
+     * Prioridade: DepthPoint > plano dentro do polígono > qualquer plano > feature point.
+     * Plano fora do polígono detectado NÃO é descartado: o piso e a parede são extrapolados
+     * no modo Cômodo, então o hit só perde prioridade em vez de sumir.
+     */
     private fun pickHit(hits: List<HitResult>): HitResult? {
         hits.firstOrNull { it.trackable is DepthPoint }?.let { return it }
         hits.firstOrNull { (it.trackable as? Plane)?.isPoseInPolygon(it.hitPose) == true }?.let { return it }
+        hits.firstOrNull { it.trackable is Plane }?.let { return it }
         return hits.firstOrNull { it.trackable is Point }
     }
 
@@ -480,24 +536,44 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
 
     /** Mensagem curta na pílula de status, conforme o motivo real do tracking. */
     private fun updateStatus(frame: Frame, hitDistance: Float?) {
+        val now = SystemClock.elapsedRealtime()
         val reason = frame.camera.trackingFailureReason
-        val res = when {
-            frame.camera.trackingState != TRACKING -> when (reason) {
-                TrackingFailureReason.INSUFFICIENT_LIGHT -> R.string.status_low_light
-                TrackingFailureReason.EXCESSIVE_MOTION -> R.string.status_fast_motion
-                TrackingFailureReason.INSUFFICIENT_FEATURES -> R.string.status_few_features
-                else -> R.string.status_tracking_lost
-            }
+        val lost = frame.camera.trackingState != TRACKING
+
+        // "área com textura" só se a falta de features persistir por 2 s
+        featuresSinceMs = if (reason == TrackingFailureReason.INSUFFICIENT_FEATURES) featuresSinceMs ?: now else null
+        val featuresPersisted = featuresSinceMs?.let { now - it >= FEATURES_HOLD_MS } == true
+
+        // prioridade fixa entre os motivos
+        val desired = when {
             reason == TrackingFailureReason.INSUFFICIENT_LIGHT -> R.string.status_low_light
             reason == TrackingFailureReason.EXCESSIVE_MOTION -> R.string.status_fast_motion
-            reason == TrackingFailureReason.INSUFFICIENT_FEATURES -> R.string.status_few_features
-            hitDistance == null -> aimHint()
+            lost -> R.string.status_tracking_lost
+            featuresPersisted -> R.string.status_few_features
+            hitDistance == null -> aimHint()          // sem hit: nunca inventa distância
             hitDistance < NEAR_M -> R.string.status_too_close
             hitDistance > FAR_M -> R.string.status_too_far
             stable -> R.string.status_ready
             else -> aimHint()
         }
-        binding.statusText.setText(res)
+
+        // histerese: a instrução só troca se o novo estado persistir ~1,2 s
+        val shown = statusShown
+        when {
+            shown == null -> statusShown = desired
+            desired == shown -> statusCandidate = null
+            else -> {
+                if (desired != statusCandidate) {
+                    statusCandidate = desired
+                    statusCandidateSinceMs = now
+                }
+                if (now - statusCandidateSinceMs >= STATUS_HOLD_MS) {
+                    statusShown = desired
+                    statusCandidate = null
+                }
+            }
+        }
+        binding.statusText.setText(statusShown ?: desired)
         val lowLight = reason == TrackingFailureReason.INSUFFICIENT_LIGHT
         binding.flashButton.setBackgroundResource(if (lowLight) R.drawable.bg_flash_alert else R.drawable.bg_circle_glass)
     }
@@ -537,12 +613,20 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
         val config = Config(session)
 
         config.updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
-        config.planeFindingMode = Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL
-        config.focusMode = Config.FocusMode.AUTO
-        // Depth API quando o aparelho suporta; senão, só planos e feature points
+        // Chaves de diagnóstico (padrão = original, exceto planos verticais)
+        config.planeFindingMode =
+            if (AppPrefs.arVerticalEnabled(this)) Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL
+            else Config.PlaneFindingMode.HORIZONTAL
+        config.focusMode =
+            if (AppPrefs.arFocusAuto(this)) Config.FocusMode.AUTO else Config.FocusMode.FIXED
         val depthSupported = session.isDepthModeSupported(Config.DepthMode.AUTOMATIC)
-        config.depthMode = if (depthSupported) Config.DepthMode.AUTOMATIC else Config.DepthMode.DISABLED
-        Log.i(TAG_DEPTH, "Depth API suportada: $depthSupported")
+        val depthOn = depthSupported && AppPrefs.arDepthEnabled(this)
+        config.depthMode = if (depthOn) Config.DepthMode.AUTOMATIC else Config.DepthMode.DISABLED
+        ArDiagnostics.depthSupported = depthSupported
+        ArDiagnostics.configText = "planes=${config.planeFindingMode.name} depth=${config.depthMode.name} " +
+            "focus=${config.focusMode.name} update=${config.updateMode.name}"
+        Log.i(TAG_DEPTH, "Depth API suportada: $depthSupported, ligada: $depthOn")
+        Log.i(ArDiagnostics.TAG, "config: ${ArDiagnostics.configText}")
 
         config.cloudAnchorMode = Config.CloudAnchorMode.DISABLED
         config.instantPlacementMode = Config.InstantPlacementMode.DISABLED
@@ -897,6 +981,9 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
 
         /** Janela de hits para estabilizar a mira. */
         private const val HIT_WINDOW = 5
+        private const val STATUS_HOLD_MS = 1200L
+        private const val FEATURES_HOLD_MS = 2000L
+        private const val LOG_INTERVAL_MS = 1000L
         /** Dispersão máxima (m) dos hits para a mira ficar pronta. */
         private const val STABLE_SPREAD_M = 0.02f
         /** Raio (m) para o "+" grudar num ponto já marcado. */

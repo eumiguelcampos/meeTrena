@@ -21,8 +21,8 @@ android {
         // Android 10+, conforme pedido. MediaStore com RELATIVE_PATH para salvar foto na galeria.
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     buildTypes {
@@ -76,6 +76,7 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.4.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20231013")
 }
 
 tasks.register<UpdateAppTranslationsTask>("updateTranslations") {

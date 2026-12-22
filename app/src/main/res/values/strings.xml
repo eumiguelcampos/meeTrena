@@ -85,4 +85,21 @@
     <string name="level_no_sensor">"Sensor de movimento indisponível neste aparelho"</string>
     <string name="history_real_none">"sem medida da trena"</string>
     <string name="history_title_grouped">"Medições por data"</string>
+    <string name="settings_update_section">"Atualização"</string>
+    <string name="settings_update_idle">"Versão instalada: %1$s"</string>
+    <string name="settings_update_check">"Verificar atualização"</string>
+    <string name="settings_update_checking">"Verificando no GitHub…"</string>
+    <string name="settings_update_uptodate">"Você já está na versão mais recente (%1$s)."</string>
+    <string name="settings_update_available">"Nova versão %1$s disponível (%2$s, %3$s MB)."</string>
+    <string name="settings_update_error">"Não foi possível verificar agora. Confira a conexão e tente de novo."</string>
+    <string name="settings_update_download">"Baixar e instalar"</string>
+    <string name="settings_update_downloading">"Baixando %1$s%%…"</string>
+    <string name="settings_update_install">"Instalar agora"</string>
+    <string name="settings_update_unknown_sources">"Para instalar, permita o app instalar apps desconhecidos e toque em Instalar agora de novo."</string>
+    <string name="settings_ar_section">"Diagnóstico da mira (teste)"</string>
+    <string name="settings_ar_depth">"Depth API (profundidade)"</string>
+    <string name="settings_ar_vertical">"Planos verticais (paredes)"</string>
+    <string name="settings_ar_focus">"Foco automático"</string>
+    <string name="settings_ar_overlay">"Mostrar dados ao vivo na medição"</string>
+    <string name="settings_ar_hint">"Mude e saia e entre de novo na medição para aplicar a sessão AR."</string>
 </resources>

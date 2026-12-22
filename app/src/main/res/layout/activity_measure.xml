@@ -73,6 +73,22 @@
         app:layout_constraintTop_toTopOf="parent"
         tools:text="@string/status_searching_surface" />
 
+    <!-- diagnóstico ao vivo (desligado por padrão; liga nas configurações) -->
+    <TextView
+        android:id="@+id/diagText"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:layout_marginStart="12dp"
+        android:background="@color/mee_graphite_scrim"
+        android:fontFamily="monospace"
+        android:padding="8dp"
+        android:textColor="@color/mee_white"
+        android:textSize="10sp"
+        android:visibility="gone"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/statusText" />
+
     <!-- topo: desfazer (esquerda), limpar e lanterna (direita), ícones de 44 dp -->
     <ImageView
         android:id="@+id/undoButton"
