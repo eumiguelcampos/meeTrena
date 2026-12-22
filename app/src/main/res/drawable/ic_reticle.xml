@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- mira redonda do cursor de medição: anel branco com ponto central e quatro marcas curtas -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3"
+        android:fillColor="#00000000"
+        android:pathData="M48,14 A34,34 0 1,1 47.99,14" />
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M48,4 L48,10 M48,86 L48,92 M4,48 L10,48 M86,48 L92,48" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M48,44 A4,4 0 1,1 47.99,44 Z" />
+</vector>

@@ -8,6 +8,7 @@
     android:background="@color/mee_graphite"
     android:fitsSystemWindows="true">
 
+    <!-- câmera AR -->
     <FrameLayout
         android:id="@+id/arSceneViewContainer"
         android:layout_width="match_parent"
@@ -17,79 +18,120 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <com.mee.meetrena.HandMotionView
-        android:id="@+id/handMotionView"
+    <!-- o que o app já enxergou: pontos sobre os planos detectados -->
+    <com.mee.meetrena.MappedPointsView
+        android:id="@+id/mappedPointsView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:clickable="false"
         android:focusable="false"
-        android:visibility="gone" />
-
-    <!-- topo: desfazer, status, limpar -->
-    <TextView
-        android:id="@+id/undoButton"
-        style="@style/MeeControl"
-        android:layout_marginStart="12dp"
-        android:layout_marginTop="12dp"
-        android:text="@string/btn_undo"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <TextView
-        android:id="@+id/clearButton"
-        style="@style/MeeControl"
-        android:layout_marginTop="12dp"
-        android:layout_marginEnd="12dp"
-        android:text="@string/btn_clear"
+    <!-- etiquetas de cada segmento, posicionadas na tela a cada quadro -->
+    <FrameLayout
+        android:id="@+id/labelOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:focusable="false"
+        app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
+    <!-- mira fixa no centro exato da tela -->
+    <com.mee.meetrena.ReticleView
+        android:id="@+id/reticleView"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <!-- status: pílula curta com a instrução atual -->
     <TextView
         android:id="@+id/statusText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
         android:background="@drawable/bg_pill"
+        android:gravity="center"
+        android:maxWidth="260dp"
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
-        android:paddingTop="10dp"
-        android:paddingBottom="10dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
         android:textColor="@color/mee_white"
-        android:textSize="16sp"
+        android:textSize="15sp"
         android:textStyle="bold"
         app:layout_constraintEnd_toStartOf="@id/clearButton"
         app:layout_constraintStart_toEndOf="@id/undoButton"
         app:layout_constraintTop_toTopOf="parent"
         tools:text="@string/status_searching_surface" />
 
-    <TextView
+    <!-- topo: desfazer (esquerda), limpar e lanterna (direita), ícones de 44 dp -->
+    <ImageView
+        android:id="@+id/undoButton"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_marginStart="12dp"
+        android:background="@drawable/bg_circle_glass"
+        android:contentDescription="@string/btn_undo"
+        android:padding="10dp"
+        android:src="@drawable/ic_undo_white"
+        app:layout_constraintBottom_toBottomOf="@id/statusText"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="@id/statusText" />
+
+    <ImageView
+        android:id="@+id/clearButton"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_marginEnd="12dp"
+        android:background="@drawable/bg_circle_glass"
+        android:contentDescription="@string/btn_clear"
+        android:padding="10dp"
+        android:src="@drawable/ic_close_white"
+        app:layout_constraintBottom_toBottomOf="@id/statusText"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="@id/statusText" />
+
+    <ImageView
         android:id="@+id/flashButton"
-        style="@style/MeeControl"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
         android:layout_marginTop="8dp"
         android:layout_marginEnd="12dp"
-        android:text="@string/btn_flash"
+        android:background="@drawable/bg_circle_glass"
+        android:contentDescription="@string/btn_flash"
+        android:padding="10dp"
+        android:src="@drawable/ic_flash_white"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toBottomOf="@id/clearButton" />
 
-    <!-- rótulo da medida, em cima da mira, legível sobre qualquer fundo -->
+    <!-- total acumulado (ou perímetro e área do cômodo) -->
     <TextView
-        android:id="@+id/measurementLabel"
+        android:id="@+id/totalText"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="32dp"
-        android:background="@drawable/bg_pill"
-        android:paddingStart="20dp"
-        android:paddingEnd="20dp"
-        android:paddingTop="10dp"
-        android:paddingBottom="10dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/bg_label_black"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
         android:textColor="@color/mee_white"
-        android:textSize="34sp"
+        android:textSize="18sp"
         android:textStyle="bold"
         android:visibility="invisible"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/statusText"
-        tools:text="4,03 m" />
+        tools:text="Total 4,03 m" />
 
     <!-- cartão da medição concluída: medida real da trena, erro, foto e usar -->
     <LinearLayout
@@ -159,16 +201,17 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- botão + grande: marca o ponto -->
+    <!-- modo: Linha ou Cômodo (esquerda) -->
     <TextView
-        android:id="@+id/zoomButton"
+        android:id="@+id/modeButton"
         style="@style/MeeControl"
         android:layout_marginStart="16dp"
-        android:text="@string/btn_zoom"
+        android:text="@string/mode_line"
         app:layout_constraintBottom_toBottomOf="@id/addButton"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="@id/addButton" />
 
+    <!-- botão +: marca o ponto; vira "Fechar" quando o polígono pode fechar -->
     <TextView
         android:id="@+id/addButton"
         android:layout_width="@dimen/add_button_size"
@@ -183,11 +226,13 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
 
+    <!-- concluir (direita): aparece com 2 ou mais pontos -->
     <TextView
-        android:id="@+id/historyButton"
+        android:id="@+id/finishButton"
         style="@style/MeeControl"
         android:layout_marginEnd="16dp"
-        android:text="@string/btn_history"
+        android:text="@string/btn_finish"
+        android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="@id/addButton"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="@id/addButton" />

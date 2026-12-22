@@ -21,10 +21,28 @@
     <!-- status do rastreamento -->
     <string name="status_searching_surface">"Procurando superfície"</string>
     <string name="status_ready">"Pronto"</string>
-    <string name="status_tracking_lost">"Rastreamento perdido"</string>
+    <string name="status_tracking_lost">"Mova devagar"</string>
     <string name="status_steep_angle">"Aponte para o piso"</string>
+    <string name="status_aim_floor">"Aponte para o piso e mova devagar"</string>
+    <string name="status_aim_line">"Mova devagar em círculo"</string>
+    <string name="status_low_light">"Pouca luz: acenda a luz ou a lanterna"</string>
+    <string name="status_fast_motion">"Mova mais devagar"</string>
+    <string name="status_few_features">"Aponte para uma área com textura ou afaste-se da parede"</string>
+    <string name="status_too_close">"Afaste um pouco"</string>
+    <string name="status_too_far">"Aproxime-se"</string>
 
     <!-- medição -->
+    <string name="mode_line">"Linha"</string>
+    <string name="mode_room">"Cômodo"</string>
+    <string name="btn_finish">"Concluir"</string>
+    <string name="btn_close_room">"Fechar"</string>
+    <string name="total_label">"Total"</string>
+    <string name="perimeter_label">"Perímetro"</string>
+    <string name="area_label">"Área"</string>
+    <string name="snap_point">"ponto"</string>
+    <string name="snap_corner">"quina"</string>
+    <string name="snap_angle">"90°"</string>
+    <string name="snap_close">"fechar"</string>
     <string name="btn_undo">"Desfazer"</string>
     <string name="btn_clear">"Limpar"</string>
     <string name="btn_zoom">"Zoom 2x"</string>

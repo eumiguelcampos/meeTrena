@@ -17,7 +17,7 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 
-/** Foto da medição: captura a câmera, desenha linha e etiqueta, salva na galeria. Sem marca d'água. */
+/** Foto da medição: captura a câmera, desenha a poligonal e a etiqueta, salva na galeria. Sem marca d'água. */
 object PhotoExporter {
 
     /** Captura o último quadro renderizado da superfície AR. [onResult] roda na thread principal. */
@@ -43,41 +43,61 @@ object PhotoExporter {
         return null
     }
 
-    /** Cópia da foto com a linha entre [a] e [b] (pixels da foto) e a etiqueta [label]. */
-    fun drawMeasurement(source: Bitmap, a: PointF, b: PointF, label: String): Bitmap {
+    /**
+     * Cópia da foto com a poligonal [points] (pixels da foto), fechada se [closed],
+     * e a etiqueta [label] no centro dos pontos. Linhas e pontos em branco.
+     */
+    fun drawPolyline(source: Bitmap, points: List<PointF>, closed: Boolean, label: String): Bitmap {
         val out = source.copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(out)
         val s = out.width / 1080f
 
         val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = ORANGE
-            strokeWidth = 6f * s
+            color = WHITE
+            strokeWidth = 4f * s
             strokeCap = Paint.Cap.ROUND
             style = Paint.Style.STROKE
         }
-        canvas.drawLine(a.x, a.y, b.x, b.y, line)
-
-        val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ORANGE; style = Paint.Style.FILL }
-        canvas.drawCircle(a.x, a.y, 11f * s, dot)
-        canvas.drawCircle(b.x, b.y, 11f * s, dot)
-
-        val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 46f * s
-            isFakeBoldText = true
-            textAlign = Paint.Align.CENTER
+        for (i in 0 until points.size - 1) {
+            val a = points[i]
+            val b = points[i + 1]
+            canvas.drawLine(a.x, a.y, b.x, b.y, line)
         }
-        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GRAPHITE_SCRIM; style = Paint.Style.FILL }
+        if (closed && points.size > 2) {
+            val a = points.last()
+            val b = points.first()
+            canvas.drawLine(a.x, a.y, b.x, b.y, line)
+        }
 
-        val mx = (a.x + b.x) / 2f
-        val my = (a.y + b.y) / 2f
-        val pad = 18f * s
-        val fm = text.fontMetrics
-        val textH = fm.descent - fm.ascent
-        val w = text.measureText(label)
-        val rect = RectF(mx - w / 2f - pad, my - textH / 2f - pad, mx + w / 2f + pad, my + textH / 2f + pad)
-        canvas.drawRoundRect(rect, 18f * s, 18f * s, bg)
-        canvas.drawText(label, mx, rect.centerY() - (fm.ascent + fm.descent) / 2f, text)
+        val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = WHITE; style = Paint.Style.FILL }
+        val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = GRAPHITE_SCRIM
+            style = Paint.Style.STROKE
+            strokeWidth = 2f * s
+        }
+        for (p in points) {
+            canvas.drawCircle(p.x, p.y, 9f * s, dot)
+            canvas.drawCircle(p.x, p.y, 9f * s, edge)
+        }
+
+        if (points.isNotEmpty() && label.isNotEmpty()) {
+            val cx = points.map { it.x }.average().toFloat()
+            val cy = points.map { it.y }.average().toFloat()
+            val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 46f * s
+                isFakeBoldText = true
+                textAlign = Paint.Align.CENTER
+            }
+            val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GRAPHITE_SCRIM; style = Paint.Style.FILL }
+            val pad = 18f * s
+            val fm = text.fontMetrics
+            val textH = fm.descent - fm.ascent
+            val w = text.measureText(label)
+            val rect = RectF(cx - w / 2f - pad, cy - textH / 2f - pad, cx + w / 2f + pad, cy + textH / 2f + pad)
+            canvas.drawRoundRect(rect, 18f * s, 18f * s, bg)
+            canvas.drawText(label, cx, rect.centerY() - (fm.ascent + fm.descent) / 2f, text)
+        }
         return out
     }
 
@@ -104,6 +124,6 @@ object PhotoExporter {
         return uri
     }
 
-    private val ORANGE = Color.rgb(0xF2, 0x6B, 0x1D)
+    private val WHITE = Color.WHITE
     private val GRAPHITE_SCRIM = Color.argb(0xB3, 0x1B, 0x1C, 0x1F)
 }

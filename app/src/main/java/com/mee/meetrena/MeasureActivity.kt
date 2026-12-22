@@ -10,6 +10,7 @@ import android.util.Log
 import android.view.HapticFeedbackConstants.VIRTUAL_KEY
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.WindowManager
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -21,11 +22,14 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.google.ar.core.Anchor
 import com.google.ar.core.Config
+import com.google.ar.core.DepthPoint
 import com.google.ar.core.Frame
 import com.google.ar.core.HitResult
 import com.google.ar.core.Plane
+import com.google.ar.core.Point
 import com.google.ar.core.Pose
 import com.google.ar.core.Session
+import com.google.ar.core.TrackingFailureReason
 import com.google.ar.core.TrackingState.TRACKING
 import com.google.ar.core.exceptions.CameraNotAvailableException
 import com.google.ar.sceneform.AnchorNode
@@ -39,7 +43,6 @@ import com.google.ar.sceneform.rendering.Color
 import com.google.ar.sceneform.rendering.MaterialFactory
 import com.google.ar.sceneform.rendering.Renderable
 import com.google.ar.sceneform.rendering.ShapeFactory
-import com.google.ar.sceneform.rendering.ViewRenderable
 import com.mee.meetrena.databinding.ActivityMeasureBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
@@ -48,14 +51,16 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.pow
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.math.tan
 
 /**
- * Medição linear com a câmera. Fluxo: "+" marca o ponto A no centro da mira; a linha segue a mira
- * até o "+" marcar o ponto B. Perto do ponto A o ponto B "gruda" nele (snap).
+ * Medição com a câmera. A mira é um overlay 2D fixo no centro da tela; o ponto marcado vem do
+ * hit test no centro, estabilizado por mediana. Modo Linha: pontos livres, total acumulado.
+ * Modo Cômodo: pontos projetados no piso, fecha o polígono e mostra perímetro e área.
  */
 class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
 
@@ -66,42 +71,50 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
     private var arSceneView: ArSceneView? = null
     private val store by lazy { MeasurementStore(this) }
 
-    private var cursorRenderable: Renderable? = null
     private var pointRenderable: Renderable? = null
     private var lineRenderable: Renderable? = null
 
-    private var cursorNode: AnchorNode? = null
-    private var firstNode: AnchorNode? = null
-    private var firstAnchor: Anchor? = null
-    private var secondNode: Node? = null
-    private var secondAnchor: Anchor? = null
-    private var lineNode: Node? = null
+    private enum class Mode { LINE, ROOM }
+    private enum class Snap { FREE, POINT, CORNER, ANGLE, CLOSE }
 
-    /** Último resultado de hit-test no centro da tela (usado pelo "+"). */
-    private var lastHit: HitResult? = null
-    /** Id no histórico da medição concluída atual. */
+    private class MarkedPoint(val position: Vector3, val anchor: Anchor, val node: AnchorNode)
+    private class Segment(val a: Vector3, val b: Vector3, val node: Node, val label: TextView)
+
+    private var mode = Mode.LINE
+    private val points = mutableListOf<MarkedPoint>()
+    private val segments = mutableListOf<Segment>()
+    private var closed = false
+    private var done = false
+    private var total = 0.0
+    private var area = 0.0
     private var lastMeasurementId: Long? = null
 
-    private var measureVertical = false
+    private var measuringTapeColor = -1
+    private var requestResult = false
     private var unitFixedByIntent = false
     private var isFeetInch = false
     private var isFlashOn = false
-    private var isZoomed = false
-    private var isSnapping = false
     private var flashSupported = false
     private var precisionCm = 1
     private var precisionInch = 1
-    private var requestResult = false
-    private var measuringTapeColor = -1
-
-    private enum class MeasureState { READY, MEASURING, DONE }
-    private var measureState = MeasureState.READY
-
-    private var distance = 0.0
 
     private val displayUnit: MeasureDisplayUnit get() =
         if (isFeetInch) MeasureDisplayUnitFeetInch(precisionInch)
         else MeasureDisplayUnitMeter(precisionCm)
+
+    /* ----- mira: estado do hit test no centro ----- */
+    private val recentHits = ArrayDeque<Vector3>()
+    private var lastCameraPos: Vector3? = null
+    private var lastRawHit: Vector3? = null
+    private var stable = false
+    private var wasStable = false
+    private var aimProgress = 0f
+    private var floorY: Float? = null
+    private var candidate: Vector3? = null
+    private var candidateSnap = Snap.FREE
+
+    private var previewNode: Node? = null
+    private var previewLabel: TextView? = null
 
     /* ---------------------------------------- Lifecycle --------------------------------------- */
 
@@ -110,25 +123,22 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
         enableEdgeToEdge(systemBarStyle, systemBarStyle)
         super.onCreate(savedInstanceState)
 
-        // tela ligada durante a medição
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         readIntent()
 
         try {
             binding = ActivityMeasureBinding.inflate(layoutInflater)
         } catch (e: Exception) {
-            /* layout inflation may fail for the ArSceneView for some old devices that don't support
-               AR anyway. So we can just exit */
             finish()
             return
         }
         setContentView(binding.root)
 
         binding.undoButton.setOnClickListener { undo() }
-        binding.clearButton.setOnClickListener { clearMeasuring() }
-        binding.addButton.setOnClickListener { onAddPoint() }
-        binding.zoomButton.setOnClickListener { toggleZoom() }
-        binding.historyButton.setOnClickListener { startActivity(Intent(this, HistoryActivity::class.java)) }
+        binding.clearButton.setOnClickListener { clearAll() }
+        binding.addButton.setOnClickListener { onAddPressed() }
+        binding.modeButton.setOnClickListener { toggleMode() }
+        binding.finishButton.setOnClickListener { finishMeasurement() }
         binding.flashButton.setOnClickListener { toggleFlash() }
         binding.photoButton.setOnClickListener { savePhoto() }
         binding.acceptButton.setOnClickListener { returnMeasuringResult() }
@@ -139,9 +149,9 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
         binding.realInput.doAfterTextChanged { updateRealError() }
 
         binding.flashButton.isGone = true
-        updateZoomButton()
-        updateFlashButton()
-        updateUi()
+        updateModeButton()
+        updateButtons()
+        updateTotals()
 
         if (savedInstanceState != null) {
             createArCoreSession.hasRequestedArCoreInstall = savedInstanceState.getBoolean(HAS_REQUESTED_AR_CORE_INSTALL)
@@ -150,11 +160,9 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
 
     override fun onResume() {
         super.onResume()
-        // onCreate pode ter terminado a atividade sem inflar o layout
         if (!::binding.isInitialized) return
-        // unidade: vem das configurações, a não ser que outro app tenha fixado pelo Intent
         if (!unitFixedByIntent) isFeetInch = AppPrefs.isFeetInch(this)
-        updateMeasurementLabel()
+        updateTotals()
 
         if (initSessionOnResume) {
             lifecycleScope.launch {
@@ -165,9 +173,7 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
         if (arSceneView != null) {
             try {
                 arSceneView?.resume()
-                binding.handMotionView.isGone = false
             } catch (e: CameraNotAvailableException) {
-                // without camera, we can't do anything, might as well quit
                 finish()
             }
         }
@@ -187,7 +193,6 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
         super.onDestroy()
         arSceneView?.pause()
         arSceneView?.destroy()
-        // closing can take several seconds, should be done one background thread that outlives this activity
         GlobalScope.launch(Dispatchers.Default) {
             arSceneView?.session?.close()
         }
@@ -195,7 +200,6 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
 
     private fun readIntent() {
         requestResult = intent.getBooleanExtra(PARAM_REQUEST_RESULT, false)
-        measureVertical = intent.getBooleanExtra(PARAM_MEASURE_VERTICAL, measureVertical)
 
         val displayUnitStr = intent.getStringExtra(PARAM_UNIT)
         unitFixedByIntent = displayUnitStr == UNIT_METER || displayUnitStr == UNIT_FOOT_AND_INCH
@@ -208,56 +212,50 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
         precisionCm = intent.getIntExtra(PARAM_PRECISION_CM, 1).coerceIn(1, 100)
         precisionInch = intent.getIntExtra(PARAM_PRECISION_INCH, 1).coerceIn(1, 12)
 
-        val measuringTapeColorInt = intent.getIntExtra(PARAM_MEASURING_TAPE_COLOR, -1)
-        measuringTapeColor = if (measuringTapeColorInt == -1) {
-            android.graphics.Color.argb(255, 0xF2, 0x6B, 0x1D)
-        } else measuringTapeColorInt
+        val colorInt = intent.getIntExtra(PARAM_MEASURING_TAPE_COLOR, -1)
+        measuringTapeColor = if (colorInt == -1) android.graphics.Color.WHITE else colorInt
     }
 
     /* ----------------------------------------- Botões ----------------------------------------- */
 
-    private fun onAddPoint() {
-        when (measureState) {
-            MeasureState.READY -> startMeasuring()
-            MeasureState.MEASURING -> measuringDone()
-            MeasureState.DONE -> {
-                // no modo "pedir resultado" o "+" continua a medição; senão começa outra
-                if (requestResult) continueMeasuring()
-                else {
-                    clearMeasuring()
-                    startMeasuring()
-                }
-            }
+    private fun onAddPressed() {
+        if (done) {
+            clearAll()
+            return
         }
+        val c = candidate ?: return
+        if (candidateSnap == Snap.CLOSE) closePolygon() else addPoint(c)
+        haptic()
     }
 
     private fun undo() {
-        when (measureState) {
-            MeasureState.DONE -> {
+        when {
+            done -> {
                 deleteLastMeasurement()
-                resetSecondToCursor()
-                measureState = MeasureState.MEASURING
+                done = false
+                showResult(false)
+                if (closed) {
+                    closed = false
+                    removeLastSegment()
+                }
             }
-            MeasureState.MEASURING -> resetMeasurement()
-            MeasureState.READY -> return
+            closed -> {
+                closed = false
+                removeLastSegment()
+            }
+            points.isNotEmpty() -> removeLastPoint()
+            else -> return
         }
         haptic()
-        updateUi()
+        updateTotals()
+        updateButtons()
     }
 
-    private fun toggleZoom() {
-        isZoomed = !isZoomed
-        applyZoom()
-        updateZoomButton()
-    }
-
-    private fun applyZoom() {
-        // o centro da tela continua sendo o ponto da mira; o zoom só aumenta a imagem
-        arSceneView?.let {
-            val scale = if (isZoomed) 2f else 1f
-            it.scaleX = scale
-            it.scaleY = scale
-        }
+    private fun toggleMode() {
+        mode = if (mode == Mode.LINE) Mode.ROOM else Mode.LINE
+        updateModeButton()
+        candidate = null
+        candidateSnap = Snap.FREE
     }
 
     private fun toggleFlash() {
@@ -266,8 +264,8 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
         updateFlashButton()
     }
 
-    private fun updateZoomButton() {
-        binding.zoomButton.isSelected = isZoomed
+    private fun updateModeButton() {
+        binding.modeButton.text = getString(if (mode == Mode.ROOM) R.string.mode_room else R.string.mode_line)
     }
 
     private fun updateFlashButton() {
@@ -277,60 +275,235 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
     /* --------------------------------- Scene.OnUpdateListener --------------------------------- */
 
     override fun onUpdate(frameTime: FrameTime) {
-        val frame = arSceneView?.arFrame ?: return
+        if (!::binding.isInitialized) return
+        val view = arSceneView ?: return
+        val frame = view.arFrame ?: return
 
-        if (frame.hasFoundPlane()) {
-            binding.handMotionView.isGone = true
-        }
-
+        updateMappedPoints(view)
         if (frame.camera.trackingState != TRACKING) {
-            lastHit = null
-            setStatus(R.string.status_tracking_lost)
+            resetAim()
+            updateStatus(frame, null)
+        } else {
+            aimAt(view, frame)
+        }
+        binding.reticleView.setAim(aimProgress, stable)
+        updatePreview(view)
+        updateLabels(view)
+    }
+
+    /** Hit test no centro da tela, estabilizado por mediana dos últimos hits. */
+    private fun aimAt(view: ArSceneView, frame: Frame) {
+        val cx = binding.arSceneViewContainer.width / 2f
+        val cy = binding.arSceneViewContainer.height / 2f
+        val hit = pickHit(frame.hitTest(cx, cy))
+
+        val camPose = frame.camera.pose
+        val camPos = Vector3(camPose.tx(), camPose.ty(), camPose.tz())
+        val moved = lastCameraPos?.let { Vector3.subtract(camPos, it).length() } ?: 0f
+        lastCameraPos = camPos
+
+        if (hit == null) {
+            resetAim()
+            updateStatus(frame, null)
             return
         }
 
-        if (measureVertical) {
-            if (measureState == MeasureState.READY) {
-                hitPlaneAndUpdateCursor(frame)
-            } else if (measureState == MeasureState.MEASURING) {
-                updateVerticalMeasuring(frame.camera.displayOrientedPose)
+        val hp = hit.hitPose
+        val raw = Vector3(hp.tx(), hp.ty(), hp.tz())
+        lastRawHit = raw
+
+        // salto brusco com o celular parado não entra na janela de estabilização
+        val prevMedian = currentMedian()
+        if (prevMedian != null && moved < 0.01f && dist(raw, prevMedian) > 0.05f) {
+            // descarta
+        } else {
+            recentHits.addLast(raw)
+            while (recentHits.size > HIT_WINDOW) recentHits.removeFirst()
+        }
+
+        val med = currentMedian() ?: raw
+        val spread = recentHits.maxOfOrNull { dist(it, med) } ?: 0f
+        val settled = spread < STABLE_SPREAD_M
+        val ok = recentHits.size >= HIT_WINDOW && settled
+        aimProgress = (recentHits.size.toFloat() / HIT_WINDOW).coerceAtMost(1f) * (if (settled) 1f else 0.6f)
+
+        if (ok && (hit.trackable as? Plane)?.type == Plane.Type.HORIZONTAL_UPWARD_FACING) floorY = med.y
+        if (ok && !wasStable) haptic()
+        stable = ok
+        wasStable = ok
+
+        updateCandidate(med)
+        updateStatus(frame, hit.distance)
+    }
+
+    private fun resetAim() {
+        recentHits.clear()
+        stable = false
+        wasStable = false
+        aimProgress = 0f
+        candidate = null
+        candidateSnap = Snap.FREE
+        lastRawHit = null
+    }
+
+    private fun currentMedian(): Vector3? {
+        if (recentHits.isEmpty()) return null
+        return Vector3(
+            median(recentHits.map { it.x }),
+            median(recentHits.map { it.y }),
+            median(recentHits.map { it.z })
+        )
+    }
+
+    private fun median(values: List<Float>): Float {
+        val s = values.sorted()
+        val n = s.size
+        return if (n % 2 == 1) s[n / 2] else (s[n / 2 - 1] + s[n / 2]) / 2f
+    }
+
+    /** Prioridade: DepthPoint > plano (dentro do polígono) > feature point. */
+    private fun pickHit(hits: List<HitResult>): HitResult? {
+        hits.firstOrNull { it.trackable is DepthPoint }?.let { return it }
+        hits.firstOrNull { (it.trackable as? Plane)?.isPoseInPolygon(it.hitPose) == true }?.let { return it }
+        return hits.firstOrNull { it.trackable is Point }
+    }
+
+    /** Escolhe o ponto que o "+" vai marcar, com os snaps. Sem hit estável, não há candidato. */
+    private fun updateCandidate(median: Vector3) {
+        if (!stable || done) {
+            candidate = null
+            candidateSnap = Snap.FREE
+            updateButtons()
+            return
+        }
+        var pos = median
+        var snap = Snap.FREE
+
+        if (mode == Mode.ROOM) floorY?.let { pos = Vector3(pos.x, it, pos.z) }
+
+        val first = points.firstOrNull()?.position
+        if (mode == Mode.ROOM && !closed && points.size >= 3 && first != null && dist(pos, first) < CLOSE_RADIUS_M) {
+            candidate = first
+            candidateSnap = Snap.CLOSE
+            updateButtons()
+            return
+        }
+
+        val nearPoint = points.minByOrNull { dist(it.position, pos) }
+        if (nearPoint != null && dist(nearPoint.position, pos) < POINT_SNAP_M) {
+            pos = nearPoint.position
+            snap = Snap.POINT
+        } else {
+            cornerNear(pos)?.let {
+                pos = it
+                snap = Snap.CORNER
+            } ?: angleSnap(pos)?.let {
+                pos = it
+                snap = Snap.ANGLE
             }
-        } else {
-            hitPlaneAndUpdateCursor(frame)
         }
+        candidate = pos
+        candidateSnap = snap
+        updateButtons()
     }
 
-    private fun hitPlaneAndUpdateCursor(frame: Frame) {
-        val centerX = binding.arSceneViewContainer.width / 2f
-        val centerY = binding.arSceneViewContainer.height / 2f
-        val hitResults = frame.hitTest(centerX, centerY).filter {
-            (it.trackable as? Plane)?.isPoseInPolygon(it.hitPose) == true
-        }
-        val firstNode = firstNode
-        val hitResult = if (firstNode == null) {
-            hitResults.firstOrNull()
-        } else {
-            /* after first node is placed on the plane, only accept hits with (other) planes
-               that are more or less on the same height */
-            hitResults.find { abs(it.hitPose.ty() - firstNode.worldPosition.y) < 0.1 }
-        }
-        lastHit = hitResult
+    /** Interseção de duas paredes verticais perto de [p]: a quina do cômodo. */
+    private fun cornerNear(p: Vector3): Vector3? {
+        val session = arSceneView?.session ?: return null
+        val walls = session.getAllTrackables(Plane::class.java)
+            .filter { it.trackingState == TRACKING && it.type == Plane.Type.VERTICAL && it.subsumedBy == null }
+            .take(12)
 
-        val cameraAngle = abs(normalizeRadians(frame.camera.displayOrientedPose.pitch.toDouble() + PI/2, -PI))
-        // aviso de inclinação: acima de ~55° do chão, a medida perde precisão
-        val steep = cameraAngle > PI/2 * 55/90
-
-        if (hitResult != null) {
-            updateCursor(hitResult)
-            setStatus(if (steep) R.string.status_steep_angle else R.string.status_ready)
-        } else {
-            setStatus(R.string.status_searching_surface)
+        var best: Vector3? = null
+        var bestDist = CORNER_RADIUS_M
+        for (i in walls.indices) {
+            for (j in i + 1 until walls.size) {
+                val pi = walls[i].centerPose
+                val pj = walls[j].centerPose
+                // direção horizontal da parede = perpendicular à normal (eixo Y da pose)
+                val ni = pi.yAxis
+                val nj = pj.yAxis
+                val dix = -ni[2]
+                val diz = ni[0]
+                val djx = -nj[2]
+                val djz = nj[0]
+                val det = -dix * djz + djx * diz
+                if (abs(det) < 1e-3f) continue
+                val rx = pj.tx() - pi.tx()
+                val rz = pj.tz() - pi.tz()
+                val t = (-rx * djz + djx * rz) / det
+                val xi = pi.tx() + t * dix
+                val zi = pi.tz() + t * diz
+                val candidatePos = Vector3(xi, p.y, zi)
+                val d = dist(candidatePos, p)
+                if (d >= bestDist) continue
+                val onI = walls[i].isPoseInPolygon(Pose.makeTranslation(xi, walls[i].centerPose.ty(), zi))
+                val onJ = walls[j].isPoseInPolygon(Pose.makeTranslation(xi, walls[j].centerPose.ty(), zi))
+                if (onI && onJ) {
+                    best = candidatePos
+                    bestDist = d
+                }
+            }
         }
+        return best
     }
 
-    private fun setStatus(messageResId: Int) {
-        binding.statusText.setText(messageResId)
+    /** Segmento quase em 90° ou 180° do anterior: gruda no ângulo reto. */
+    private fun angleSnap(p: Vector3): Vector3? {
+        if (points.size < 2) return null
+        val last = points.last().position
+        val prev = points[points.size - 2].position
+        val dx1 = (last.x - prev.x).toDouble()
+        val dz1 = (last.z - prev.z).toDouble()
+        val vx = (p.x - last.x).toDouble()
+        val vz = (p.z - last.z).toDouble()
+        val len = sqrt(vx * vx + vz * vz)
+        if (len < 0.02) return null
+
+        val a1 = atan2(dz1, dx1)
+        val av = atan2(vz, vx)
+        var rel = av - a1
+        while (rel > PI) rel -= 2 * PI
+        while (rel <= -PI) rel += 2 * PI
+        val step = PI / 2
+        val target = (rel / step).roundToInt() * step
+        if (abs(target) < 1e-6) return null
+        if (abs(rel - target) > ANGLE_SNAP_RAD) return null
+
+        val na = a1 + target
+        return Vector3(
+            (last.x + len * cos(na)).toFloat(),
+            p.y,
+            (last.z + len * sin(na)).toFloat()
+        )
     }
+
+    /** Mensagem curta na pílula de status, conforme o motivo real do tracking. */
+    private fun updateStatus(frame: Frame, hitDistance: Float?) {
+        val reason = frame.camera.trackingFailureReason
+        val res = when {
+            frame.camera.trackingState != TRACKING -> when (reason) {
+                TrackingFailureReason.INSUFFICIENT_LIGHT -> R.string.status_low_light
+                TrackingFailureReason.EXCESSIVE_MOTION -> R.string.status_fast_motion
+                TrackingFailureReason.INSUFFICIENT_FEATURES -> R.string.status_few_features
+                else -> R.string.status_tracking_lost
+            }
+            reason == TrackingFailureReason.INSUFFICIENT_LIGHT -> R.string.status_low_light
+            reason == TrackingFailureReason.EXCESSIVE_MOTION -> R.string.status_fast_motion
+            reason == TrackingFailureReason.INSUFFICIENT_FEATURES -> R.string.status_few_features
+            hitDistance == null -> aimHint()
+            hitDistance < NEAR_M -> R.string.status_too_close
+            hitDistance > FAR_M -> R.string.status_too_far
+            stable -> R.string.status_ready
+            else -> aimHint()
+        }
+        binding.statusText.setText(res)
+        val lowLight = reason == TrackingFailureReason.INSUFFICIENT_LIGHT
+        binding.flashButton.setBackgroundResource(if (lowLight) R.drawable.bg_flash_alert else R.drawable.bg_circle_glass)
+    }
+
+    private fun aimHint(): Int =
+        if (mode == Mode.ROOM) R.string.status_aim_floor else R.string.status_aim_line
 
     /* ------------------------------------------ Sessão --------------------------------------- */
 
@@ -349,11 +522,8 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
             } else if (reason == ArNotAvailableReason.NO_CAMERA_PERMISSION) {
                 Toast.makeText(this, R.string.no_camera_permission_toast, Toast.LENGTH_SHORT).show()
             }
-            // otherwise nothing we can do here...
             finish()
         } else {
-            // and if it is null, we remember that we want to continue the session creation on
-            // next onResume
             initSessionOnResume = true
         }
     }
@@ -366,10 +536,14 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
     private fun configureSession(session: Session) {
         val config = Config(session)
 
-        config.updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE // necessary for Sceneform
-        config.planeFindingMode = Config.PlaneFindingMode.HORIZONTAL
-        // disabling unused features should make processing faster
-        config.depthMode = Config.DepthMode.DISABLED
+        config.updateMode = Config.UpdateMode.LATEST_CAMERA_IMAGE
+        config.planeFindingMode = Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL
+        config.focusMode = Config.FocusMode.AUTO
+        // Depth API quando o aparelho suporta; senão, só planos e feature points
+        val depthSupported = session.isDepthModeSupported(Config.DepthMode.AUTOMATIC)
+        config.depthMode = if (depthSupported) Config.DepthMode.AUTOMATIC else Config.DepthMode.DISABLED
+        Log.i(TAG_DEPTH, "Depth API suportada: $depthSupported")
+
         config.cloudAnchorMode = Config.CloudAnchorMode.DISABLED
         config.instantPlacementMode = Config.InstantPlacementMode.DISABLED
         config.lightEstimationMode = Config.LightEstimationMode.DISABLED
@@ -398,139 +572,122 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
         arSceneView.setupSession(session)
         arSceneView.scene.addOnUpdateListener(this)
         this.arSceneView = arSceneView
-        applyZoom()
     }
 
     /* ---------------------------------------- Medição ----------------------------------------- */
 
     private suspend fun initRenderables() {
-        // takes about half a second on a high-end device(!)
-        val materialOrange = MaterialFactory.makeOpaqueWithColor(this, Color(measuringTapeColor)).await()
-        cursorRenderable = ViewRenderable.builder().setView(this, R.layout.view_ar_cursor).build().await()
-        pointRenderable = ShapeFactory.makeCylinder(0.03f, 0.005f, Vector3.zero(), materialOrange)
-        lineRenderable = ShapeFactory.makeCube(Vector3(0.02f, 0.005f, 1f), Vector3.zero(), materialOrange)
-        listOfNotNull(cursorRenderable, pointRenderable, lineRenderable).forEach {
+        val material = MaterialFactory.makeOpaqueWithColor(this, Color(measuringTapeColor)).await()
+        pointRenderable = ShapeFactory.makeCylinder(0.012f, 0.002f, Vector3.zero(), material)
+        lineRenderable = ShapeFactory.makeCube(Vector3(0.006f, 0.004f, 1f), Vector3.zero(), material)
+        listOfNotNull(pointRenderable, lineRenderable).forEach {
             it.isShadowCaster = false
             it.isShadowReceiver = false
         }
-        // in case they have been initialized already, (re)set renderables...
-        cursorNode?.renderable = cursorRenderable
-        firstNode?.renderable = pointRenderable
-        secondNode?.renderable = pointRenderable
-        lineNode?.renderable = lineRenderable
+        // reatribui aos nós que já existiam antes do material ficar pronto
+        points.forEach { it.node.renderable = pointRenderable }
+        segments.forEach { it.node.renderable = lineRenderable }
+        previewNode?.renderable = lineRenderable
     }
 
-    /** "+" na primeira vez: marca o ponto A na mira. */
-    private fun startMeasuring() {
-        val hit = lastHit ?: return
+    private fun addPoint(pos: Vector3) {
+        val view = arSceneView ?: return
+        val session = view.session ?: return
         val anchor = try {
-            hit.createAnchor()
+            session.createAnchor(Pose.makeTranslation(pos.x, pos.y, pos.z))
         } catch (e: Exception) {
-            Log.e(TAG, "Error creating anchor", e)
+            Log.e(TAG, "Erro ao criar âncora", e)
             return
         }
-        val scene = arSceneView?.scene ?: return
-
-        firstAnchor = anchor
-        firstNode = AnchorNode().apply {
-            setAnchor(anchor)
+        val node = AnchorNode(anchor).apply {
             renderable = pointRenderable
-            setParent(scene)
+            setParent(view.scene)
         }
-        // o ponto B segue a mira até ser marcado
-        secondNode = Node().apply {
-            renderable = pointRenderable
-            setParent(scene)
-            worldPosition = firstNode?.worldPosition ?: Vector3.zero()
-        }
-        if (measureVertical) cursorNode?.isEnabled = false
-
-        measureState = MeasureState.MEASURING
-        haptic()
-        updateUi()
+        if (points.isNotEmpty()) addSegment(points.last().position, pos)
+        points.add(MarkedPoint(pos, anchor, node))
+        logDeviation(view)
+        updateTotals()
+        updateButtons()
     }
 
-    /** "+" na segunda vez: marca o ponto B e salva a medição no histórico. */
-    private fun measuringDone() {
-        val first = firstNode ?: return
-        val second = secondNode ?: return
-
-        if (isSnapping) {
-            // B grudado em A: mesma posição, sem âncora extra
-            second.worldPosition = first.worldPosition
-        } else if (!measureVertical) {
-            lastHit?.let { hit ->
-                try {
-                    val anchor = hit.createAnchor()
-                    val scene = arSceneView?.scene
-                    second.setParent(null)
-                    secondAnchor = anchor
-                    secondNode = AnchorNode().apply {
-                        setAnchor(anchor)
-                        renderable = pointRenderable
-                        setParent(scene)
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error creating anchor", e)
-                }
-            }
+    private fun addSegment(a: Vector3, b: Vector3) {
+        val view = arSceneView ?: return
+        val node = Node().apply {
+            renderable = lineRenderable
+            setParent(view.scene)
         }
+        placeLine(node, a, b)
+        val label = newLabel()
+        segments.add(Segment(a, b, node, label))
+    }
 
-        updateDistance()
-        if (distance >= MIN_SAVED_METERS) {
-            lastMeasurementId = store.add(distance).id
-        }
+    private fun removeLastSegment() {
+        if (segments.isEmpty()) return
+        val s = segments.removeAt(segments.lastIndex)
+        s.node.setParent(null)
+        binding.labelOverlay.removeView(s.label)
+    }
+
+    private fun removeLastPoint() {
+        if (points.size >= 2) removeLastSegment()
+        val p = points.removeAt(points.lastIndex)
+        p.node.setParent(null)
+        p.anchor.detach()
+        updateTotals()
+        updateButtons()
+    }
+
+    /** Fecha o cômodo: liga o último ponto ao primeiro e termina a medição. */
+    private fun closePolygon() {
+        val first = points.firstOrNull()?.position ?: return
+        if (points.size < 3) return
+        addSegment(points.last().position, first)
+        closed = true
+        finishMeasurement()
+    }
+
+    /** Concluir: salva a medição no histórico e mostra o cartão com a medida real. */
+    private fun finishMeasurement() {
+        if (points.size < 2) return
+        updateTotals()
+        done = true
+        candidate = null
+        candidateSnap = Snap.FREE
+        if (total >= MIN_SAVED_METERS) lastMeasurementId = store.add(total).id
         binding.realInput.setText("")
-        measureState = MeasureState.DONE
-        haptic()
-        updateUi()
+        showResult(true)
+        updateButtons()
     }
 
-    /** Modo "pedir resultado": o "+" depois da medição volta a mirar o ponto B. */
-    private fun continueMeasuring() {
-        deleteLastMeasurement()
-        resetSecondToCursor()
-        measureState = MeasureState.MEASURING
-        haptic()
-        updateUi()
+    private fun showResult(show: Boolean) {
+        binding.acceptResultContainer.isGone = !show
+        binding.acceptButton.isGone = !(show && requestResult)
     }
 
     /** Limpar: zera a medição atual. O que já está no histórico fica. */
-    private fun clearMeasuring() {
-        resetMeasurement()
+    private fun clearAll() {
+        segments.forEach {
+            it.node.setParent(null)
+            binding.labelOverlay.removeView(it.label)
+        }
+        segments.clear()
+        points.forEach {
+            it.node.setParent(null)
+            it.anchor.detach()
+        }
+        points.clear()
+        closed = false
+        done = false
+        total = 0.0
+        area = 0.0
         lastMeasurementId = null
         binding.realInput.setText("")
-        updateUi()
-    }
-
-    private fun resetMeasurement() {
-        secondNode?.setParent(null)
-        secondNode = null
-        secondAnchor?.detach()
-        secondAnchor = null
-        firstNode?.setParent(null)
-        firstNode = null
-        firstAnchor?.detach()
-        firstAnchor = null
-        lineNode?.setParent(null)
-        lineNode = null
-        cursorNode?.isEnabled = true
-        isSnapping = false
-        distance = 0.0
-        measureState = MeasureState.READY
+        showResult(false)
+        previewNode?.isEnabled = false
+        previewLabel?.isInvisible = true
+        updateTotals()
+        updateButtons()
         haptic()
-    }
-
-    private fun resetSecondToCursor() {
-        val scene = arSceneView?.scene
-        secondNode?.setParent(null)
-        secondAnchor?.detach()
-        secondAnchor = null
-        secondNode = Node().apply {
-            renderable = pointRenderable
-            setParent(scene)
-            worldPosition = firstNode?.worldPosition ?: Vector3.zero()
-        }
     }
 
     private fun deleteLastMeasurement() {
@@ -540,97 +697,137 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
 
     private fun returnMeasuringResult() {
         val resultIntent = Intent(RESULT_ACTION)
-        when (val displayUnit = displayUnit) {
+        when (val u = displayUnit) {
             is MeasureDisplayUnitFeetInch -> {
-                val (feet, inches) = displayUnit.getRounded(distance)
+                val (feet, inches) = u.getRounded(total)
                 resultIntent.putExtra(RESULT_FEET, feet)
                 resultIntent.putExtra(RESULT_INCHES, inches)
             }
             is MeasureDisplayUnitMeter -> {
-                resultIntent.putExtra(RESULT_METERS, displayUnit.getRounded(distance))
+                resultIntent.putExtra(RESULT_METERS, u.getRounded(total))
             }
         }
         setResult(RESULT_OK, resultIntent)
         finish()
     }
 
-    private fun updateCursor(hitResult: HitResult) {
-        // a mira usa sempre uma âncora nova; a anterior é solta
-        cursorNode?.anchor?.detach()
-        try {
-            val newAnchor = hitResult.createAnchor()
-            getCursorNode().anchor = newAnchor
-        } catch (e: Exception) {
-            Log.e(TAG, "Error", e)
-        }
-
-        if (measureState == MeasureState.MEASURING) {
-            updateEndPoint(hitResult.hitPose)
-        }
-    }
-
-    /** Ponto B segue a mira. Perto do ponto A ele gruda nele (snap). */
-    private fun updateEndPoint(pose: Pose) {
-        val first = firstNode ?: return
-        val end = Vector3(pose.tx(), pose.ty(), pose.tz())
-        isSnapping = Vector3.subtract(end, first.worldPosition).length() < SNAP_RADIUS_M
-        secondNode?.worldPosition = if (isSnapping) first.worldPosition else end
-        updateDistance()
-    }
-
-    private fun updateVerticalMeasuring(cameraPose: Pose) {
-        val cameraPos = cameraPose.position
-        val nodePos = firstNode?.worldPosition ?: return
-
-        val cameraToNodeHeightDifference = cameraPos.y - nodePos.y
-        val cameraToNodeDistanceOnPlane = sqrt((cameraPos.x - nodePos.x).pow(2) + (cameraPos.z - nodePos.z).pow(2))
-        val cameraAngle = cameraPose.pitch
-
-        val normalizedCameraAngle = normalizeRadians(cameraAngle.toDouble(), -PI)
-        val pi2 = PI / 2
-        if (normalizedCameraAngle < -pi2 * 2 / 3 || normalizedCameraAngle > +pi2 * 1 / 2) {
-            setStatus(R.string.status_steep_angle)
+    /** Linha de prévia do último ponto até a mira, com a medida ao vivo. */
+    private fun updatePreview(view: ArSceneView) {
+        val last = points.lastOrNull()?.position
+        val c = candidate
+        if (done || last == null || c == null) {
+            previewNode?.isEnabled = false
+            previewLabel?.isInvisible = true
             return
         }
-        setStatus(R.string.status_ready)
+        val node = previewNode ?: Node().apply {
+            renderable = lineRenderable
+            setParent(view.scene)
+        }.also { previewNode = it }
+        placeLine(node, last, c)
 
-        // don't allow negative heights (into the ground)
-        val height = max(0f, cameraToNodeHeightDifference + cameraToNodeDistanceOnPlane * tan(cameraAngle))
-
-        val pos = Vector3.add(nodePos, Vector3(0f, height, 0f))
-        secondNode?.worldPosition = pos
-
-        updateDistance()
-    }
-
-    private fun updateDistance() {
-        val pos1 = firstNode?.worldPosition
-        val pos2 = secondNode?.worldPosition
-        val up = firstNode?.up
-        val hasMeasurement = pos1 != null && pos2 != null && up != null
-
-        binding.measurementLabel.isInvisible = !hasMeasurement
-        if (!hasMeasurement) return
-
-        val difference = Vector3.subtract(pos1, pos2)
-        distance = MeasureMath.distance(pos1.toVec3(), pos2.toVec3())
-        updateMeasurementLabel()
-
-        val line = getLineNode()
-        if (difference.length() < MIN_LINE_METERS) {
-            line.isEnabled = false
-            return
+        val label = previewLabel ?: newLabel().also { previewLabel = it }
+        val snapText = when (candidateSnap) {
+            Snap.POINT -> " · " + getString(R.string.snap_point)
+            Snap.CORNER -> " · " + getString(R.string.snap_corner)
+            Snap.ANGLE -> " · " + getString(R.string.snap_angle)
+            Snap.CLOSE -> " · " + getString(R.string.snap_close)
+            Snap.FREE -> ""
         }
-        line.isEnabled = true
-        line.worldPosition = Vector3.add(pos1, pos2).scaled(.5f)
-        line.worldRotation = Quaternion.lookRotation(difference, up)
-        line.localScale = Vector3(1f, 1f, distance.toFloat())
+        label.text = displayUnit.format(dist(last, c).toDouble()) + snapText
+        label.isInvisible = false
+        project(view, Vector3.add(last, c).scaled(.5f))?.let { place(label, it) }
     }
 
-    private fun updateMeasurementLabel() {
-        binding.measurementLabel.text = displayUnit.format(distance)
-        // laranja só quando a medida está presa no ponto A (snap)
-        binding.measurementLabel.isSelected = isSnapping && measureState == MeasureState.MEASURING
+    /** Posiciona a etiqueta de cada segmento no ponto médio, a cada quadro. */
+    private fun updateLabels(view: ArSceneView) {
+        for (s in segments) {
+            s.label.text = displayUnit.format(dist(s.a, s.b).toDouble())
+            val p = project(view, Vector3.add(s.a, s.b).scaled(.5f))
+            if (p == null) {
+                s.label.isInvisible = true
+            } else {
+                s.label.isInvisible = false
+                place(s.label, p)
+            }
+        }
+    }
+
+    private fun place(label: TextView, p: PointF) {
+        label.translationX = p.x - label.width / 2f
+        label.translationY = p.y - label.height / 2f
+    }
+
+    private fun newLabel(): TextView = TextView(this).apply {
+        setBackgroundResource(R.drawable.bg_label_black)
+        setTextColor(android.graphics.Color.WHITE)
+        textSize = 16f
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+        setPadding(dp(12), dp(6), dp(12), dp(6))
+        binding.labelOverlay.addView(this)
+    }
+
+    /** Projeta um ponto do mundo para a tela, ou nulo se estiver atrás da câmera. */
+    private fun project(view: ArSceneView, p: Vector3): PointF? {
+        val cam = view.scene.camera
+        if (Vector3.dot(cam.forward, Vector3.subtract(p, cam.worldPosition)) <= 0f) return null
+        val s = cam.worldToScreenPoint(p)
+        return PointF(s.x, s.y)
+    }
+
+    /** Pontos discretos sobre os planos detectados: mostra onde o app já mapeou. */
+    private fun updateMappedPoints(view: ArSceneView) {
+        val session = view.session ?: return
+        val dots = ArrayList<PointF>()
+        for (plane in session.getAllTrackables(Plane::class.java)) {
+            if (plane.trackingState != TRACKING || plane.subsumedBy != null) continue
+            val poly = plane.polygon
+            val pose = plane.centerPose
+            val count = poly.limit() / 2
+            for (k in 0 until count) {
+                val w = pose.transformPoint(floatArrayOf(poly.get(2 * k), 0f, poly.get(2 * k + 1)))
+                project(view, Vector3(w[0], w[1], w[2]))?.let { dots.add(it) }
+                if (dots.size >= MAX_DOTS) break
+            }
+            if (dots.size >= MAX_DOTS) break
+        }
+        binding.mappedPointsView.setDots(dots)
+    }
+
+    /** Log do desvio do hit central em pixels, para validar a mira (deve ficar perto de zero). */
+    private fun logDeviation(view: ArSceneView) {
+        val raw = lastRawHit ?: return
+        val p = project(view, raw) ?: return
+        val dx = p.x - view.width / 2f
+        val dy = p.y - view.height / 2f
+        Log.i(TAG_DESVIO, String.format(Locale.US, "dx=%.1f px dy=%.1f px snap=%s", dx, dy, candidateSnap))
+    }
+
+    private fun updateTotals() {
+        val pos = points.map { it.position.toVec3() }
+        total = if (closed) MeasureMath.perimeter(pos) else MeasureMath.polylineLength(pos)
+        area = if (closed) MeasureMath.floorArea(pos) else 0.0
+        val text = when {
+            points.isEmpty() -> null
+            closed -> getString(R.string.perimeter_label) + " " + displayUnit.format(total) +
+                "  ·  " + getString(R.string.area_label) + " " +
+                String.format(Locale.forLanguageTag("pt-BR"), "%.2f m²", area)
+            else -> getString(R.string.total_label) + " " + displayUnit.format(total)
+        }
+        binding.totalText.text = text ?: ""
+        binding.totalText.isInvisible = text == null
+    }
+
+    private fun updateButtons() {
+        val hasPoints = points.isNotEmpty()
+        binding.undoButton.isEnabled = hasPoints || done
+        binding.clearButton.isEnabled = hasPoints || done
+        binding.finishButton.isGone = done || points.size < 2
+        val closing = !done && candidateSnap == Snap.CLOSE && candidate != null
+        binding.addButton.isEnabled = done || candidate != null
+        val label = if (closing) getString(R.string.btn_close_room) else "+"
+        if (binding.addButton.text != label) binding.addButton.text = label
+        binding.addButton.textSize = if (closing) 20f else 44f
     }
 
     private fun updateRealError() {
@@ -644,8 +841,8 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
             binding.realErrorText.setText(R.string.real_error_empty)
             return
         }
-        val errCm = MeasureMath.errorCm(distance, realCm)
-        val errPct = MeasureMath.errorPercent(distance, realCm) ?: 0.0
+        val errCm = MeasureMath.errorCm(total, realCm)
+        val errPct = MeasureMath.errorPercent(total, realCm) ?: 0.0
         binding.realErrorText.text = String.format(
             Locale.forLanguageTag("pt-BR"), "Erro %+.1f cm (%+.2f %%)", errCm, errPct
         )
@@ -653,19 +850,15 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
 
     private fun savePhoto() {
         val view = arSceneView ?: return
-        val first = firstNode ?: return
-        val second = secondNode ?: return
-        val camera = view.scene.camera
-        val a = camera.worldToScreenPoint(first.worldPosition)
-        val b = camera.worldToScreenPoint(second.worldPosition)
-        val label = displayUnit.format(distance)
-
+        val pts = points.mapNotNull { project(view, it.position) }
+        val label = displayUnit.format(total)
+        val isClosed = closed
         PhotoExporter.capture(view) { bitmap ->
             if (bitmap == null) {
                 Toast.makeText(this, R.string.photo_error, Toast.LENGTH_SHORT).show()
                 return@capture
             }
-            val annotated = PhotoExporter.drawMeasurement(bitmap, PointF(a.x, a.y), PointF(b.x, b.y), label)
+            val annotated = PhotoExporter.drawPolyline(bitmap, pts, isClosed, label)
             val uri = PhotoExporter.saveToGallery(this, annotated)
             Toast.makeText(
                 this,
@@ -675,44 +868,21 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
         }
     }
 
-    /** Mostra os botões certos para o estado atual da medição. */
-    private fun updateUi() {
-        val isDone = measureState == MeasureState.DONE
-        val isMeasuring = measureState != MeasureState.READY
-        binding.acceptResultContainer.isGone = !isDone
-        binding.acceptButton.isGone = !(isDone && requestResult)
-        binding.undoButton.isEnabled = isMeasuring
-        binding.clearButton.isEnabled = isMeasuring
-        binding.measurementLabel.isInvisible = !isMeasuring
-        if (!isMeasuring) binding.measurementLabel.text = ""
+    private fun placeLine(node: Node, a: Vector3, b: Vector3) {
+        val diff = Vector3.subtract(a, b)
+        val len = diff.length()
+        node.isEnabled = len > MIN_LINE_METERS
+        node.worldPosition = Vector3.add(a, b).scaled(.5f)
+        node.worldRotation = Quaternion.lookRotation(diff, Vector3.up())
+        node.localScale = Vector3(1f, 1f, len)
     }
+
+    private fun dist(a: Vector3, b: Vector3): Float = Vector3.subtract(a, b).length()
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun haptic() {
         binding.arSceneViewContainer.performHapticFeedback(VIRTUAL_KEY)
-    }
-
-    private fun getCursorNode(): AnchorNode {
-        var node = cursorNode
-        if (node == null) {
-            node = AnchorNode().apply {
-                renderable = cursorRenderable
-                setParent(arSceneView!!.scene)
-            }
-            cursorNode = node
-        }
-        return node
-    }
-
-    private fun getLineNode(): Node {
-        var node = lineNode
-        if (node == null) {
-            node = Node().apply {
-                renderable = lineRenderable
-                setParent(arSceneView!!.scene)
-            }
-            lineNode = node
-        }
-        return node
     }
 
     private fun Vector3.toVec3() = Vec3(x.toDouble(), y.toDouble(), z.toDouble())
@@ -721,57 +891,60 @@ class MeasureActivity : AppCompatActivity(), Scene.OnUpdateListener {
 
     companion object {
         private const val TAG = "MeasureActivity"
+        private const val TAG_DEPTH = "MIRA_DEPTH"
+        private const val TAG_DESVIO = "MIRA_DESVIO"
         private const val HAS_REQUESTED_AR_CORE_INSTALL = "has_requested_ar_core_install"
 
+        /** Janela de hits para estabilizar a mira. */
+        private const val HIT_WINDOW = 5
+        /** Dispersão máxima (m) dos hits para a mira ficar pronta. */
+        private const val STABLE_SPREAD_M = 0.02f
+        /** Raio (m) para o "+" grudar num ponto já marcado. */
+        private const val POINT_SNAP_M = 0.04f
+        /** Raio (m) para grudar na quina entre duas paredes. */
+        private const val CORNER_RADIUS_M = 0.08f
+        /** Raio (m) para fechar o cômodo perto do primeiro ponto. */
+        private const val CLOSE_RADIUS_M = 0.15f
+        /** Tolerância (rad) para o ângulo reto. */
+        private const val ANGLE_SNAP_RAD = 4.0 * PI / 180.0
+        /** Distâncias (m) da câmera em que o hit é perto ou longe demais. */
+        private const val NEAR_M = 0.30f
+        private const val FAR_M = 4.0f
+        /** Limite de pontos mapeados desenhados. */
+        private const val MAX_DOTS = 300
         /** Distância mínima (m) para uma medição entrar no histórico. */
         private const val MIN_SAVED_METERS = 0.01
-        /** Abaixo disso a linha é escondida (pontos iguais). */
+        /** Abaixo disso o segmento é escondido. */
         private const val MIN_LINE_METERS = 0.0001f
-        /** Raio (m) em que o ponto B gruda no ponto A. */
-        private const val SNAP_RADIUS_M = 0.03f
 
         /* --------------------------------- Intent Parameters ---------------------------------- */
 
-        /** Boolean. Whether to measure vertical instead of horizontal distances.
-         *  Default is to measure horizontal. */
+        /** Ignorado nesta versão: a medição vertical de altura foi removida da tela. */
         const val PARAM_MEASURE_VERTICAL = "measure_vertical"
 
-        /** String. Specifies which unit should be used for display and result returned.
-         *  Either UNIT_METER or UNIT_FOOT_AND_INCH. If it is not defined, the unit from the
-         *  settings is used (metric by default). */
+        /** String. UNIT_METER ou UNIT_FOOT_AND_INCH. Sem ele, usa a unidade das configurações. */
         const val PARAM_UNIT = "unit"
 
         const val UNIT_METER = "meter"
         const val UNIT_FOOT_AND_INCH = "foot_and_inch"
 
-        /** Boolean. Whether this activity should return a result. If yes, the activity will return
-         *  the measure result in RESULT_MEASURE_METERS or RESULT_MEASURE_FEET + RESULT_MEASURE_INCHES
-         */
+        /** Boolean. Se a atividade deve devolver o resultado (RESULT_ACTION). */
         const val PARAM_REQUEST_RESULT = "request_result"
 
-        /** Int. The precision in centimeters if PARAM_UNIT = UNIT_METER to which the measure result
-         *  is rounded. */
+        /** Int. Precisão em centímetros quando PARAM_UNIT = UNIT_METER. */
         const val PARAM_PRECISION_CM = "precision_cm"
 
-        /** Int. The precision in inches if PARAM_UNIT = UNIT_FOOT_AND_INCH to which the measure
-         *  result is rounded. */
+        /** Int. Precisão em polegadas quando PARAM_UNIT = UNIT_FOOT_AND_INCH. */
         const val PARAM_PRECISION_INCH = "precision_inch"
 
-        /** Int. Color value of the measuring tape. Default is orange. */
+        /** Int. Cor da marcação. Padrão: branco. */
         const val PARAM_MEASURING_TAPE_COLOR = "measuring_tape_color"
 
         /* ----------------------------------- Intent Result ------------------------------------ */
 
-        /** The action to identify a result */
         const val RESULT_ACTION = "com.mee.meetrena.RESULT_ACTION"
-
-        /** The result as displayed to the user, set if display unit was meters. Double. */
         const val RESULT_METERS = "meters"
-
-        /** The result as displayed to the user, set if display unit was feet+inches. Int. */
         const val RESULT_FEET = "feet"
-
-        /** The result as displayed to the user, set if display unit was feet+inches. Int. */
         const val RESULT_INCHES = "inches"
     }
 }
